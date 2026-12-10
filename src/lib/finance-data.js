@@ -1,101 +1,92 @@
-// Pure financial calculations. No UI, no storage. Easy to reason about.
+// Pure financial calculations. No UI, no storage.
 
-export const DEFAULT_DATA = {
-  // Core
-  salary: 80000,
-  emergencyFund: 30000,
-
-  // Fixed expenses (recurring monthly).
-  // debitDay: which day of the month it auto-debits (used by Home upcoming list).
-  // Family contribution doesn't have a fixed debit day — set null to skip Home reminder.
-  fixedExpenses: [
-    { id: 'family',   label: 'Family contribution (rent)', amount: 15000, debitDay: null, isLoanEmi: false, endsOn: null },
-    { id: 'wifi',     label: 'WiFi',                       amount: 1179,  debitDay: 1,    isLoanEmi: false, endsOn: null },
-    { id: 'netflix',  label: 'Netflix',                    amount: 649,   debitDay: 26,   isLoanEmi: false, endsOn: null },
-    { id: 'spotify',  label: 'Spotify',                    amount: 179,   debitDay: 26,   isLoanEmi: false, endsOn: null },
-    { id: 'icloud',   label: 'iCloud',                     amount: 75,    debitDay: 24,   isLoanEmi: false, endsOn: null },
-    { id: 'phone',    label: 'Phone EMI',                  amount: 2913,  debitDay: 5,    isLoanEmi: false, endsOn: '2026-06-30' },
-  ],
-
-  // Variable / discretionary
-  variableBudget: [
-    { id: 'groceries',  label: 'Groceries',          amount: 4000 },
-    { id: 'mobile',     label: 'Mobile recharge',    amount: 800 },
-    { id: 'fuel',       label: 'Fuel',               amount: 3000 },
-    { id: 'eatingout',  label: 'Eating out',         amount: 3500 },
-    { id: 'misc',       label: 'Miscellaneous',      amount: 3500 },
-  ],
-
-  // Loans
-  loans: [
-    {
-      id: 'triumph',
-      name: 'Triumph Scrambler',
-      principal: 315441,
-      emi: 10333,
-      ratePct: 11.36,                  // forward rate that fits bank's outstanding + EMI exactly
-      tenureMonths: 36,
-      startDate: '2025-07-01',
-      autoDebitDay: 3,                 // EMI debits on 3rd of every month
-      foreclosureChargePct: 4,         // verify with bank
-      forecloseFirst: true,
-      // BANK's actual outstanding as of May 4, 2026 (after 11 EMIs paid through May 3)
-      outstandingOverride: 229066.63,
-      outstandingAsOf: '2026-05-04',
-      emisPaid: 11,
-    },
-    {
-      id: 'ather',
-      name: 'Ather Rizta',
-      principal: 139000,
-      emi: 4786,
-      ratePct: 12.90,                  // back-calculated exactly from EMI / tenure / principal
-      tenureMonths: 35,
-      startDate: '2025-07-01',
-      autoDebitDay: 5,                 // EMI debits on 5th of every month
-      foreclosureChargePct: 3,         // verify with bank
-      forecloseFirst: false,
-      downPayment: 36312,
-      // 10 EMIs paid Jul'25-Apr'26; May 5 EMI not yet debited as of May 4
-      outstandingOverride: 104438,     // outstanding as of May 4, 2026 (will drop to ₹1,00,774 after May 5)
-      outstandingAsOf: '2026-05-04',
-      emisPaid: 10,
-    }
-  ],
-
-  // Gear savings goal
+export const EMPTY_DATA = {
+  // Dated income log: [{ id, source, amount, date: 'YYYY-MM-DD' }]
+  incomeEntries: [],
+  emergencyFund: 0,
+  fixedExpenses: [],
+  wealthItems: [],
+  loans: [],
   gear: {
-    totalCost: 53398,
-    monthlyContribution: 15000,
+    goalName: 'Savings Goal',
+    totalCost: 0,
+    monthlyContribution: 0,
     alreadySaved: 0,
+    phases: [],
   },
-
-  // Triumph foreclosure savings pool
-  // Each contribution is logged month-by-month as the user actually transfers
-  // to a separate savings account.
-  triumphPool: {
-    targetLoanId: 'triumph',
-    foreclosureMonth: null,          // 'oct' | 'nov' | 'dec' | null — user picks
-    plannedContributions: [
-      { id: 'may26', month: '2026-05', label: 'May 2026', plan: 30154, note: 'Phone EMI active' },
-      { id: 'jun26', month: '2026-06', label: 'Jun 2026', plan: 30154, note: 'Last month with phone EMI' },
-      { id: 'jul26', month: '2026-07', label: 'Jul 2026', plan: 33067, note: 'Phone EMI ends → +₹2,913' },
-      { id: 'aug26', month: '2026-08', label: 'Aug 2026', plan: 33067, note: '' },
-      { id: 'sep26', month: '2026-09', label: 'Sep 2026', plan: 33067, note: '' },
-      { id: 'oct26', month: '2026-10', label: 'Oct 2026', plan: 33067, note: 'Possible foreclose month' },
-      { id: 'nov26', month: '2026-11', label: 'Nov 2026', plan: 33067, note: 'Recommended foreclose month' },
-    ],
-    // actuals[id] = { amount, transferDate, skipped }
+  foreclosurePool: {
+    targetLoanId: null,
+    targetDate: null, // 'YYYY-MM'
+    // actuals['YYYY-MM'] = { amount, transferDate, skipped }
     actuals: {},
   },
-
-  // Transaction log (entries the user adds via "log expense" button)
   transactions: [],
 }
 
+// Optional demo preset so new users can test-drive the app without manual entry
+export const SAMPLE_DATA = {
+  salary: 85000,
+  emergencyFund: 50000,
+  fixedExpenses: [
+    { id: 'rent', label: 'Rent / Housing', amount: 18000, debitDay: 5, endsOn: null },
+    { id: 'internet', label: 'Internet & Utilities', amount: 1500, debitDay: 10, endsOn: null },
+    { id: 'subs', label: 'Subscriptions', amount: 900, debitDay: 25, endsOn: null },
+  ],
+  variableBudget: [
+    { id: 'groceries', label: 'Groceries', amount: 5000 },
+    { id: 'fuel', label: 'Fuel / Transport', amount: 3000 },
+    { id: 'eatingout', label: 'Eating out', amount: 3500 },
+    { id: 'misc', label: 'Miscellaneous', amount: 3000 },
+  ],
+  loans: [
+    {
+      id: 'loan-1',
+      name: 'Vehicle Loan',
+      principal: 300000,
+      emi: 9800,
+      ratePct: 11.0,
+      tenureMonths: 36,
+      startDate: new Date().toISOString().slice(0, 10),
+      autoDebitDay: 5,
+      foreclosureChargePct: 3,
+      forecloseFirst: true,
+      outstandingOverride: null,
+      outstandingAsOf: null,
+    },
+  ],
+  gear: {
+    goalName: 'Big Purchase / Gear',
+    totalCost: 45000,
+    monthlyContribution: 15000,
+    alreadySaved: 5000,
+    phases: [
+      { id: 'p1', phase: 'Phase 1', title: 'Essentials', cost: 20000, items: 'Core items first' },
+      { id: 'p2', phase: 'Phase 2', title: 'Upgrades', cost: 25000, items: 'Secondary items' },
+    ],
+  },
+  foreclosurePool: {
+    targetLoanId: 'loan-1',
+    targetDate: null,
+    actuals: {},
+  },
+  transactions: [],
+}
+
+// Keep DEFAULT_DATA alias pointing to EMPTY_DATA for backward compatibility
+export const DEFAULT_DATA = EMPTY_DATA
+
 // ---- Date helpers ----
+export function localDateKey(date = new Date()) {
+  return new Date(date).toLocaleDateString('en-CA') // 'YYYY-MM-DD' in local timezone
+}
+
+export function localMonthKey(date = new Date()) {
+  return localDateKey(date).slice(0, 7) // 'YYYY-MM'
+}
+
 export function monthsBetween(start, end) {
-  const a = new Date(start), b = new Date(end)
+  const a = new Date(start)
+  const b = new Date(end)
   return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth())
 }
 
@@ -106,141 +97,182 @@ export function addMonths(date, n) {
 }
 
 export function formatMonthYear(date) {
-  return new Date(date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+  if (!date) return '—'
+  // Support both 'YYYY-MM' strings and Date objects
+  const d = typeof date === 'string' && date.length === 7 ? new Date(`${date}-01T00:00:00`) : new Date(date)
+  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
 }
 
 export function formatINR(amount) {
-  if (amount === 0) return '₹0'
+  if (!amount || amount === 0) return '₹0'
   if (amount < 0) return `-₹${Math.abs(Math.round(amount)).toLocaleString('en-IN')}`
   return `₹${Math.round(amount).toLocaleString('en-IN')}`
 }
 
 // ---- Loan math ----
+export function projectLoanBalance(startBalance, ratePct, emi, monthsAhead) {
+  const r = Number(ratePct || 0) / 100 / 12
+  const monthlyEmi = Number(emi || 0)
+  let bal = Number(startBalance || 0)
+
+  for (let i = 0; i < monthsAhead; i++) {
+    if (bal <= 0) break
+    const interest = bal * r
+    const principalPaid = monthlyEmi - interest
+    // Guard against negative amortization if EMI < monthly interest
+    if (principalPaid <= 0) break
+    bal = Math.max(0, bal - principalPaid)
+  }
+  return bal
+}
+
 export function computeLoanOutstanding(loan, asOfDate = new Date()) {
+  const target = new Date(asOfDate)
+
+  // If user entered a manual outstanding snapshot, roll it forward from `outstandingAsOf`
   if (loan.outstandingOverride != null && loan.outstandingOverride !== '') {
-    return Number(loan.outstandingOverride)
+    const base = Number(loan.outstandingOverride)
+    if (!loan.outstandingAsOf) return Math.max(0, base)
+
+    const anchor = new Date(loan.outstandingAsOf)
+    if (target <= anchor) return Math.max(0, base)
+
+    let elapsed = Math.max(0, monthsBetween(anchor, target))
+    // Account for whether this month's autoDebitDay has already passed compared to anchor
+    if (loan.autoDebitDay) {
+      if (target.getDate() >= loan.autoDebitDay && anchor.getDate() < loan.autoDebitDay) {
+        elapsed += 1
+      } else if (target.getDate() < loan.autoDebitDay && anchor.getDate() >= loan.autoDebitDay) {
+        elapsed = Math.max(0, elapsed - 1)
+      }
+    }
+    return projectLoanBalance(base, loan.ratePct, loan.emi, elapsed)
   }
-  const elapsed = Math.max(0, monthsBetween(loan.startDate, asOfDate))
-  const r = loan.ratePct / 100 / 12
-  if (r === 0) {
-    return Math.max(0, loan.principal - loan.emi * elapsed)
+
+  // Otherwise amortize from original principal & startDate
+  if (!loan.startDate) return Math.max(0, Number(loan.principal || 0))
+  const start = new Date(loan.startDate)
+  if (target <= start) return Math.max(0, Number(loan.principal || 0))
+
+  let elapsed = Math.max(0, monthsBetween(start, target))
+  if (loan.autoDebitDay && target.getDate() >= loan.autoDebitDay && start.getDate() < loan.autoDebitDay) {
+    elapsed += 1
   }
-  // Outstanding after `elapsed` payments on a fixed-rate amortizing loan
-  const balance = loan.principal * Math.pow(1 + r, elapsed) -
-                  loan.emi * (Math.pow(1 + r, elapsed) - 1) / r
-  return Math.max(0, balance)
+  return projectLoanBalance(loan.principal, loan.ratePct, loan.emi, elapsed)
 }
 
 export function loanMonthsRemaining(loan, asOfDate = new Date()) {
+  if (!loan.startDate) return Number(loan.tenureMonths || 0)
   const elapsed = Math.max(0, monthsBetween(loan.startDate, asOfDate))
-  return Math.max(0, loan.tenureMonths - elapsed)
+  return Math.max(0, Number(loan.tenureMonths || 0) - elapsed)
 }
 
 // ---- Budget totals ----
-// Considers expenses that are still active as of `asOfDate` (e.g., phone EMI ends June 2026)
 export function computeMonthlyBudget(data, asOfDate = new Date()) {
   const today = new Date(asOfDate)
-  const fixedActive = data.fixedExpenses.filter(e => {
+  const fixedActive = (data.fixedExpenses || []).filter(e => {
     if (!e.endsOn) return true
     return new Date(e.endsOn) >= today
   })
   const fixedTotal = fixedActive.reduce((s, e) => s + Number(e.amount || 0), 0)
-  const loanEmiTotal = data.loans
+  const loanEmiTotal = (data.loans || [])
     .filter(l => computeLoanOutstanding(l, today) > 0)
     .reduce((s, l) => s + Number(l.emi || 0), 0)
-  const variableTotal = data.variableBudget.reduce((s, e) => s + Number(e.amount || 0), 0)
+  const variableTotal = (data.variableBudget || []).reduce((s, e) => s + Number(e.amount || 0), 0)
   const totalExpenses = fixedTotal + loanEmiTotal + variableTotal
   const surplus = Number(data.salary || 0) - totalExpenses
   return { fixedTotal, loanEmiTotal, variableTotal, totalExpenses, surplus }
 }
 
-// ---- Foreclosure schedule ----
-// Simulates month-by-month: pay EMIs + extra at the priority loan, then save up to foreclose the next.
-// Stops when both loans cleared OR after maxMonths months.
-export function buildForeclosureSchedule(data, maxMonths = 24) {
+// ---- Foreclosure schedule (supports N loans with real monthly interest accrual) ----
+export function buildForeclosureSchedule(data, maxMonths = 36) {
+  if (!data.loans || data.loans.length === 0) return []
+
   const today = new Date()
-  today.setDate(1) // normalize to first of month
+  today.setDate(1)
   const schedule = []
 
-  // Working state (immutable inputs, mutable balances)
   const loans = data.loans.map(l => ({
     ...l,
     balance: computeLoanOutstanding(l, today),
-    cleared: computeLoanOutstanding(l, today) <= 0,
     foreclosedAt: null,
   }))
-  let cashPool = 0  // cash being saved up to foreclose loan #2
+  let cashPool = 0
 
-  // Sort loans: forecloseFirst goes first
-  loans.sort((a, b) => (b.forecloseFirst ? 1 : 0) - (a.forecloseFirst ? 1 : 0))
+  // Priority loan first, then smallest balance first (snowball) or highest rate
+  loans.sort((a, b) => {
+    if (a.forecloseFirst !== b.forecloseFirst) return (b.forecloseFirst ? 1 : 0) - (a.forecloseFirst ? 1 : 0)
+    return a.balance - b.balance
+  })
 
   for (let m = 0; m < maxMonths; m++) {
     const monthDate = addMonths(today, m)
     const budget = computeMonthlyBudget(data, monthDate)
-    const baseSurplus = budget.surplus
+    // Add back EMIs of loans already cleared during this simulation
+    const clearedEmis = loans.filter(l => l.balance <= 0).reduce((s, l) => s + Number(l.emi || 0), 0)
+    const availableSurplus = Math.max(0, budget.surplus + clearedEmis)
 
     const row = {
       month: m + 1,
       date: monthDate,
-      surplus: baseSurplus,
-      loans: loans.map(l => ({ id: l.id, name: l.name, openBalance: l.balance, action: '', closeBalance: l.balance })),
+      surplus: availableSurplus,
+      loans: loans.map(l => ({
+        id: l.id,
+        name: l.name,
+        openBalance: l.balance,
+        action: '',
+        closeBalance: l.balance,
+      })),
       cashPool,
       totalDebt: loans.reduce((s, l) => s + l.balance, 0),
       milestone: null,
     }
 
-    // Each month we have:
-    //   1. Pay regular EMIs on all uncleared loans (reduces balance by EMI; ignoring re-accrual for simplicity)
-    //   2. Direct surplus to the priority loan (the first uncleared "forecloseFirst" one, or the next one)
-    //   3. If priority loan would be cleared this month with less than the full surplus,
-    //      remainder goes to the next loan's foreclosure cash pool.
-
-    // Step 1: EMIs (already accounted in budget — but apply paydown to balances)
+    // Step 1: Accrue monthly interest & pay regular EMIs on active loans
     loans.forEach((l, idx) => {
+      const rowEntry = row.loans[idx]
       if (l.balance > 0) {
-        const rowEntry = row.loans[idx]
-        const paid = Math.min(l.emi, l.balance)
-        l.balance = Math.max(0, l.balance - paid)
+        const r = Number(l.ratePct || 0) / 100 / 12
+        const interest = l.balance * r
+        const totalDue = l.balance + interest
+        const paid = Math.min(Number(l.emi || 0), totalDue)
+        l.balance = Math.max(0, totalDue - paid)
         rowEntry.action = `EMI ${formatINR(paid)}`
+        if (l.balance <= 0) {
+          l.foreclosedAt = m + 1
+          row.milestone = `🎯 ${l.name} CLEARED!`
+        }
       } else {
-        const rowEntry = row.loans[idx]
         rowEntry.action = '✓ Cleared'
       }
     })
 
-    // Step 2: extra payment toward priority uncleared loan
-    let remainingSurplus = baseSurplus
+    // Step 2: Direct surplus toward priority uncleared loan (or lump-sum foreclosure pool)
+    let remainingSurplus = availableSurplus
     const priorityIdx = loans.findIndex(l => l.balance > 0)
 
     if (priorityIdx === -1) {
-      // All loans cleared!
       row.loans.forEach(r => { if (r.openBalance === 0) r.action = '✓ Done' })
-    } else {
+    } else if (remainingSurplus > 0) {
       const priority = loans[priorityIdx]
       const rowEntry = row.loans[priorityIdx]
 
-      if (priorityIdx === 0 && priority.forecloseFirst) {
-        // Aggressive paydown of loan 1
+      if (priority.forecloseFirst) {
         const extra = Math.min(remainingSurplus, priority.balance)
-        priority.balance -= extra
+        priority.balance = Math.max(0, priority.balance - extra)
         remainingSurplus -= extra
         rowEntry.action = `EMI + ${formatINR(extra)} extra`
-        if (priority.balance <= 0 && extra < remainingSurplus + extra) {
-          rowEntry.action = `Final: ${formatINR(extra + priority.emi)}`
-        }
         if (priority.balance <= 0) {
           priority.foreclosedAt = m + 1
           row.milestone = `🎯 ${priority.name} CLEARED!`
         }
       } else {
-        // Build cash pool to foreclose loan 2 in one shot
         cashPool += remainingSurplus
         remainingSurplus = 0
-        const targetCash = priority.balance * (1 + priority.foreclosureChargePct / 100)
+        const charge = priority.balance * (Number(priority.foreclosureChargePct || 0) / 100)
+        const targetCash = priority.balance + charge
         if (cashPool >= targetCash) {
-          // Foreclose this month
-          const charge = priority.balance * (priority.foreclosureChargePct / 100)
-          cashPool -= (priority.balance + charge)
+          cashPool -= targetCash
           priority.balance = 0
           priority.foreclosedAt = m + 1
           rowEntry.action = `🎯 FORECLOSED!`
@@ -251,18 +283,13 @@ export function buildForeclosureSchedule(data, maxMonths = 24) {
       }
     }
 
-    // Update row close balances
     row.loans.forEach((r, idx) => { r.closeBalance = loans[idx].balance })
     row.cashPool = cashPool
     row.totalDebt = loans.reduce((s, l) => s + l.balance, 0)
-
     schedule.push(row)
 
-    // If everyone's cleared, add a couple more rows for visual confirmation then stop
-    if (loans.every(l => l.balance <= 0)) {
-      if (schedule.length > 0 && row.totalDebt === 0 && schedule.filter(r => r.totalDebt === 0).length >= 2) {
-        break
-      }
+    if (loans.every(l => l.balance <= 0) && schedule.filter(r => r.totalDebt === 0).length >= 2) {
+      break
     }
   }
 
@@ -274,105 +301,138 @@ export function summarizeSchedule(schedule, data) {
   const debtFreeMonth = schedule.findIndex(r => r.totalDebt === 0)
   const debtFreeDate = debtFreeMonth >= 0 ? schedule[debtFreeMonth].date : null
 
-  const loan1ClearedMonth = schedule.findIndex(r => r.loans[0]?.closeBalance === 0)
-  const loan2ClearedMonth = schedule.findIndex(r => r.loans[1]?.closeBalance === 0)
+  // Per-loan payoff dates mapped by loan ID (works for 1, 2, or 5 loans)
+  const loanMilestones = (data.loans || []).map(loan => {
+    const clearedIdx = schedule.findIndex(r => {
+      const entry = r.loans.find(rl => rl.id === loan.id)
+      return entry && entry.closeBalance === 0
+    })
+    return {
+      id: loan.id,
+      name: loan.name,
+      clearedMonth: clearedIdx,
+      clearedDate: clearedIdx >= 0 ? schedule[clearedIdx].date : null,
+    }
+  })
 
-  // Estimate interest saved
-  const totalInterestSaved = data.loans.reduce((sum, l) => {
+  const totalInterestSaved = (data.loans || []).reduce((sum, l) => {
     const out = computeLoanOutstanding(l, new Date())
     const monthsLeft = loanMonthsRemaining(l)
-    const futureInterest = Math.max(0, l.emi * monthsLeft - out)
-    const charge = out * (l.foreclosureChargePct / 100)
+    const futureInterest = Math.max(0, Number(l.emi || 0) * monthsLeft - out)
+    const charge = out * (Number(l.foreclosureChargePct || 0) / 100)
     return sum + Math.max(0, futureInterest - charge)
   }, 0)
 
   return {
     debtFreeMonth,
     debtFreeDate,
-    loan1ClearedMonth,
-    loan2ClearedMonth,
-    loan1ClearedDate: loan1ClearedMonth >= 0 ? schedule[loan1ClearedMonth].date : null,
-    loan2ClearedDate: loan2ClearedMonth >= 0 ? schedule[loan2ClearedMonth].date : null,
+    loanMilestones,
     totalInterestSaved,
   }
 }
 
-// ---- Gear plan ----
+// ---- Gear / Savings Goal plan ----
 export function gearPlan(data, schedule) {
   const summary = summarizeSchedule(schedule, data)
-  const remaining = Math.max(0, data.gear.totalCost - data.gear.alreadySaved)
-  const monthsToFund = data.gear.monthlyContribution > 0
-    ? Math.ceil(remaining / data.gear.monthlyContribution)
+  const gear = data.gear || { totalCost: 0, alreadySaved: 0, monthlyContribution: 0 }
+  const remaining = Math.max(0, Number(gear.totalCost || 0) - Number(gear.alreadySaved || 0))
+  const monthsToFund = Number(gear.monthlyContribution || 0) > 0
+    ? Math.ceil(remaining / Number(gear.monthlyContribution))
     : null
-  const startMonth = summary.debtFreeMonth >= 0 ? summary.debtFreeMonth + 1 : null
+
+  // If user has loans, goal activates after debt-free date; if no loans, starts immediately
+  const hasLoans = (data.loans || []).length > 0
+  const startMonth = hasLoans
+    ? (summary.debtFreeMonth >= 0 ? summary.debtFreeMonth + 1 : null)
+    : 0
+
   const readyDate = (startMonth != null && monthsToFund != null)
     ? addMonths(new Date(), startMonth + monthsToFund)
     : null
+
   return { remaining, monthsToFund, readyDate }
 }
 
-// ---- Triumph foreclosure pool ----
-// Calculates outstanding at any future month using the loan's stored rate + EMI,
-// anchored on the bank's actual outstanding (outstandingOverride).
-export function projectLoanBalance(loan, monthsAhead) {
-  const r = loan.ratePct / 100 / 12
-  const emi = loan.emi
-  let bal = (loan.outstandingOverride != null ? Number(loan.outstandingOverride) : loan.principal)
-  for (let i = 0; i < monthsAhead; i++) {
-    const interest = bal * r
-    const principal = emi - interest
-    bal = Math.max(0, bal - principal)
+// ---- Dynamic Foreclosure Savings Pool (works for any loan & any current date) ----
+export function getPoolTargetOptions(monthsCount = 8) {
+  const now = new Date()
+  now.setDate(1)
+  const options = []
+  for (let i = 1; i <= monthsCount; i++) {
+    const d = addMonths(now, i)
+    const key = localMonthKey(d)
+    options.push({
+      id: key, // 'YYYY-MM'
+      label: formatMonthYear(d),
+      monthsAhead: i,
+    })
   }
-  return bal
+  return options
 }
 
-// Pool summary: how much saved, target, and live shortfall/surplus for selected month
-export function summarizePool(data) {
-  const pool = data.triumphPool
-  if (!pool) return null
-  const loan = data.loans.find(l => l.id === pool.targetLoanId)
-  if (!loan) return null
+export function buildPlannedPoolContributions(data, targetMonthKey) {
+  const options = getPoolTargetOptions(12)
+  const targetOpt = options.find(o => o.id === targetMonthKey) || options[5] // default 6 months ahead
+  const now = new Date()
+  now.setDate(1)
 
-  // Total saved = sum of actual contributions (skipped = 0)
+  const contributions = []
+  for (let i = 0; i < targetOpt.monthsAhead; i++) {
+    const d = addMonths(now, i)
+    const mKey = localMonthKey(d)
+    const budget = computeMonthlyBudget(data, d)
+    contributions.push({
+      id: mKey,
+      month: mKey,
+      label: formatMonthYear(d),
+      plan: Math.max(0, Math.round(budget.surplus)),
+    })
+  }
+  return contributions
+}
+
+export function summarizePool(data) {
+  const loans = data.loans || []
+  if (loans.length === 0) return null
+
+  // Migrate legacy `triumphPool` key if present
+  const pool = data.foreclosurePool || data.triumphPool || { targetLoanId: loans[0].id, targetDate: null, actuals: {} }
+  const loan = loans.find(l => l.id === pool.targetLoanId) || loans.find(l => l.forecloseFirst) || loans[0]
+
+  const options = getPoolTargetOptions(12)
+  const selected = options.find(o => o.id === pool.targetDate) || options[5] // default 6 months out
+
   const totalSaved = Object.values(pool.actuals || {}).reduce((s, a) => {
     return s + (a.skipped ? 0 : Number(a.amount || 0))
   }, 0)
 
-  // Foreclosure month → number of EMIs that will have been paid by then
-  // Today is May 4 2026. May EMI already debited (#11). After Jun EMI = 12, etc.
-  // 'oct' means foreclose AFTER Oct EMI auto-debits = 16 EMIs paid total
-  const monthMap = {
-    'oct': { emisAhead: 5, label: 'Oct 2026', monthsToSaveTotal: 5 },  // May, Jun, Jul, Aug, Sep contributions
-    'nov': { emisAhead: 6, label: 'Nov 2026', monthsToSaveTotal: 6 },
-    'dec': { emisAhead: 7, label: 'Dec 2026', monthsToSaveTotal: 7 },
-    'jan': { emisAhead: 8, label: 'Jan 2027', monthsToSaveTotal: 8 },
-  }
-  const selected = pool.foreclosureMonth ? monthMap[pool.foreclosureMonth] : monthMap['nov']
-
-  const projectedOutstanding = projectLoanBalance(loan, selected.emisAhead)
-  const charge = projectedOutstanding * (loan.foreclosureChargePct / 100)
+  const currentOutstanding = computeLoanOutstanding(loan, new Date())
+  const projectedOutstanding = projectLoanBalance(currentOutstanding, loan.ratePct, loan.emi, selected.monthsAhead)
+  const charge = projectedOutstanding * (Number(loan.foreclosureChargePct || 0) / 100)
   const target = projectedOutstanding + charge
-
   const diff = totalSaved - target
+
   return {
+    loan,
     totalSaved,
     target,
     projectedOutstanding,
     charge,
-    foreclosureMonth: pool.foreclosureMonth || 'nov',
+    targetDate: selected.id,
     foreclosureLabel: selected.label,
     diff,
     isCovered: diff >= 0,
-    pctSaved: target > 0 ? Math.min(100, (totalSaved / target) * 100) : 0,
+    pctSaved: target > 0 ? Math.min(100, (totalSaved / target) * 100) : 100,
+    plannedContributions: buildPlannedPoolContributions(data, selected.id),
+    actuals: pool.actuals || {},
   }
 }
 
-// Helper: which contribution is "current" (the next one not yet logged)?
 export function currentPoolContribution(data) {
-  const pool = data.triumphPool
-  if (!pool) return null
-  for (const c of pool.plannedContributions) {
-    if (!pool.actuals?.[c.id]) return c
+  const summary = summarizePool(data)
+  if (!summary) return null
+  for (const c of summary.plannedContributions) {
+    if (!summary.actuals?.[c.id]) return c
   }
   return null
 }

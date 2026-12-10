@@ -33,7 +33,10 @@ export function useFinanceData() {
 
     reload()
     const unsubscribe = onAuthChange(() => reload())
-    return () => { mounted = false; if (unsubscribe) unsubscribe() }
+    return () => {
+      mounted = false
+      if (unsubscribe) unsubscribe()
+    }
   }, [])
 
   // Auto-save on change (debounced)
@@ -47,21 +50,21 @@ export function useFinanceData() {
     return () => clearTimeout(t)
   }, [data, loading])
 
-  const update = useCallback((updater) => {
-    setData(prev => typeof updater === 'function' ? updater(prev) : updater)
+  const update = useCallback(updater => {
+    setData(prev => (typeof updater === 'function' ? updater(prev) : updater))
   }, [])
 
   const reset = useCallback(() => {
-    if (confirm('Reset all data to defaults? This cannot be undone.')) {
+    if (confirm('Reset all finance data to a blank slate? This cannot be undone.')) {
       setData(DEFAULT_DATA)
     }
   }, [])
 
-  // Derived state — recomputed when data changes
+  // Derived state — 60-month horizon supports up to 5-year loans
   const derived = useMemo(() => {
     if (!data) return null
     const budget = computeMonthlyBudget(data)
-    const schedule = buildForeclosureSchedule(data, 24)
+    const schedule = buildForeclosureSchedule(data, 60)
     const summary = summarizeSchedule(schedule, data)
     const gear = gearPlan(data, schedule)
     return { budget, schedule, summary, gear }
@@ -70,8 +73,6 @@ export function useFinanceData() {
   return { data, derived, update, reset, loading, cloud, saving }
 }
 
-// Shallow-merge stored data with defaults: ensures new fields appear for existing users.
-// Stored values for fields that exist take precedence; missing fields fall back to defaults.
 function mergeWithDefaults(stored, defaults) {
   const merged = { ...defaults }
   for (const key of Object.keys(stored)) {

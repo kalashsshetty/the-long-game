@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
-import { Home, BookOpen, Target, Activity, TrendingUp, Wallet, Coins, Plus, BookMarked } from 'lucide-react'
+import { Home, BookOpen, Target, Activity, TrendingUp, Wallet, Plus, BookMarked, Settings as SettingsIcon, ArrowLeft, Layers } from 'lucide-react'
 
 import { useFinanceData } from './hooks/useFinanceData'
 import { useLifeData } from './hooks/useLifeData'
@@ -12,11 +12,11 @@ import SignIn from './components/auth/SignIn'
 
 // Finance space components
 import Dashboard from './components/finance/Dashboard'
-import Loans from './components/finance/Loans'
-import Pool from './components/finance/Pool'
 import Budget from './components/finance/Budget'
 import Log from './components/finance/Log'
-import Gear from './components/finance/Gear'
+import Loans from './components/finance/WealthAssets'
+import Pool from './components/finance/Pool'
+import WealthAssets from './components/finance/WealthAssets'
 import Settings from './components/finance/Settings'
 
 // Life space components
@@ -34,13 +34,12 @@ const TOP_TABS = [
   { id: 'finance',   label: 'Finance',      icon: Wallet },
 ]
 
-// ---- Sub-tabs per space ----
+// ---- Sub-tabs per space: Home → Income → Expenses → Wealth ----
 const FINANCE_SUB_TABS = [
-  { id: 'dashboard', label: 'Home',   icon: Home },
-  { id: 'loans',     label: 'Loans',  icon: Wallet },
-  { id: 'log',       label: 'Log',    icon: Plus, primary: true },
-  { id: 'budget',    label: 'Budget', icon: TrendingUp },
-  { id: 'more',      label: 'More',   icon: Coins },
+  { id: 'dashboard', label: 'Home',     icon: Home },
+  { id: 'income',    label: 'Income',   icon: TrendingUp },
+  { id: 'expenses',  label: 'Expenses', icon: Plus, primary: true },
+  { id: 'wealth',    label: 'Wealth',   icon: Layers },
 ]
 
 const LIFE_SUB_TABS = [
@@ -51,26 +50,23 @@ const LIFE_SUB_TABS = [
   { id: 'progress', label: 'Progress', icon: TrendingUp },
 ]
 
-const FINANCE_SUB_VIEWS = {
-  loans: [
-    { id: 'loans-list', label: 'Loans' },
-    { id: 'pool',       label: 'Pool' },
-  ],
-  more: [
-    { id: 'gear',     label: 'Gear plan' },
-    { id: 'settings', label: 'Settings' },
-  ],
-}
+const WEALTH_SUB_VIEWS = [
+  { id: 'loans-list', label: 'Loans' },
+  { id: 'pool',       label: 'Pool' },
+  { id: 'assets',     label: 'Assets & Goals' },
+]
 
 export default function App() {
   // Top-level tab state
   const [topTab, setTopTab] = useState(() => localStorage.getItem('long-game-tab') || 'home')
 
+  // Global settings overlay state (accessible from any screen)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+
   // Sub-tab state per space
   const [financeTab, setFinanceTab] = useState('dashboard')
   const [lifeTab, setLifeTab] = useState('today')
-  const [loansSubView, setLoansSubView] = useState('loans-list')
-  const [moreSubView, setMoreSubView] = useState('gear')
+  const [wealthSubView, setWealthSubView] = useState('loans-list')
 
   // Toast state — for goal-completion feedback
   const [toast, setToast] = useState(null)
@@ -84,48 +80,54 @@ export default function App() {
   // Subscribe to auth changes
   useEffect(() => {
     let mounted = true
+    let unsubscribe = null
     ;(async () => {
       const fbReady = await isFirebaseConfigured()
       if (!mounted) return
       setFirebaseEnabled(fbReady)
       if (!fbReady) {
-        // No Firebase — local-only mode
         setAuthChecked(true)
         return
       }
-      // Firebase is ready; subscribe to auth state
-      const unsubscribe = onAuthChange((user) => {
+      unsubscribe = onAuthChange((user) => {
         if (!mounted) return
         setAuthUser(user)
         setAuthChecked(true)
       })
-      // Mark checked after a moment even if no callback fires (signed-out state)
       setTimeout(() => { if (mounted) setAuthChecked(true) }, 1500)
-      return unsubscribe
     })()
-    return () => { mounted = false }
+    return () => {
+      mounted = false
+      if (unsubscribe) unsubscribe()
+    }
   }, [])
 
   const finance = useFinanceData()
   const life = useLifeData()
 
   const changeTopTab = (next) => {
+    setSettingsOpen(false)
     setTopTab(next)
     localStorage.setItem('long-game-tab', next)
   }
 
   const navigate = useCallback((space, subTab) => {
+    setSettingsOpen(false)
     if (space === 'body-mind') {
       changeTopTab('body-mind')
       if (subTab) setLifeTab(subTab)
     } else if (space === 'finance') {
       changeTopTab('finance')
-      if (subTab === 'pool' || subTab === 'loans-list') {
-        setFinanceTab('loans')
-        setLoansSubView(subTab === 'pool' ? 'pool' : 'loans-list')
-      } else if (subTab === 'gear' || subTab === 'settings') {
-        setFinanceTab('more')
-        setMoreSubView(subTab)
+      if (subTab === 'pool' || subTab === 'loans-list' || subTab === 'loans') {
+        setFinanceTab('wealth')
+        setWealthSubView(subTab === 'pool' ? 'pool' : 'loans-list')
+      } else if (subTab === 'assets' || subTab === 'wealth') {
+        setFinanceTab('wealth')
+        setWealthSubView(subTab === 'assets' ? 'assets' : 'loans-list')
+      } else if (subTab === 'budget' || subTab === 'income') {
+        setFinanceTab('income')
+      } else if (subTab === 'log' || subTab === 'expenses') {
+        setFinanceTab('expenses')
       } else if (subTab) {
         setFinanceTab(subTab)
       }
@@ -145,7 +147,6 @@ export default function App() {
     )
   }
 
-  // If Firebase is enabled but no user is signed in (and they haven't chosen local-only)
   if (firebaseEnabled && !authUser && !skipSignIn) {
     return (
       <SignIn
@@ -158,10 +159,8 @@ export default function App() {
     )
   }
 
-  // If Life isn't started AND user is on body-mind tab, show Welcome
   const isLifeStarted = !!life.state?.startDate
-  const showWelcome = topTab === 'body-mind' && !isLifeStarted
-
+  const showWelcome = !settingsOpen && topTab === 'body-mind' && !isLifeStarted
   const tod = getTimeOfDay()
 
   return (
@@ -172,67 +171,91 @@ export default function App() {
         topTab={topTab}
         finance={finance}
         life={life}
-        isLifeStarted={isLifeStarted}
         tod={tod}
+        settingsOpen={settingsOpen}
+        onToggleSettings={() => setSettingsOpen(s => !s)}
       />
 
-      {/* Sub-tab strips for body-mind and finance only */}
-      {topTab === 'finance' && (
+      {!settingsOpen && topTab === 'finance' && (
         <SubTabStrip tabs={FINANCE_SUB_TABS} activeTab={financeTab} onChange={setFinanceTab} />
       )}
-      {topTab === 'body-mind' && isLifeStarted && (
+      {!settingsOpen && topTab === 'body-mind' && isLifeStarted && (
         <SubTabStrip tabs={LIFE_SUB_TABS} activeTab={lifeTab} onChange={setLifeTab} />
       )}
 
       <main className="max-w-md mx-auto px-4 pt-3 pb-32">
-        {topTab === 'home' && (
-          <div className="grid gap-3">
-            <HomeView life={life} finance={finance} navigate={navigate} showToast={showToast} />
-          </div>
-        )}
-
-        {topTab === 'body-mind' && (
+        {settingsOpen ? (
+          <Settings
+            data={finance.data}
+            life={life}
+            cloud={finance.cloud}
+            reset={finance.reset}
+            saving={finance.saving || life.saving}
+            firebaseEnabled={firebaseEnabled}
+            onClose={() => setSettingsOpen(false)}
+          />
+        ) : (
           <>
-            {showWelcome ? (
-              <Welcome onStart={life.actions.startJourney} />
-            ) : (
-              <LifeContent tab={lifeTab} life={life} />
+            {topTab === 'home' && (
+              <div className="grid gap-3">
+                <HomeView life={life} finance={finance} navigate={navigate} showToast={showToast} />
+              </div>
+            )}
+
+            {topTab === 'body-mind' && (
+              <>
+                {showWelcome ? (
+                  <Welcome onStart={life.actions.startJourney} />
+                ) : (
+                  <LifeContent tab={lifeTab} life={life} />
+                )}
+              </>
+            )}
+
+            {topTab === 'finance' && (
+              <FinanceContent
+                tab={financeTab}
+                finance={finance}
+                wealthSubView={wealthSubView}
+                setWealthSubView={setWealthSubView}
+              />
             )}
           </>
         )}
-
-        {topTab === 'finance' && (
-          <FinanceContent
-            tab={financeTab} finance={finance}
-            loansSubView={loansSubView} setLoansSubView={setLoansSubView}
-            moreSubView={moreSubView} setMoreSubView={setMoreSubView}
-          />
-        )}
       </main>
 
-      {/* Top-level tab bar */}
-      <TopTabBar activeTab={topTab} onChange={changeTopTab} />
+      <TopTabBar activeTab={settingsOpen ? null : topTab} onChange={changeTopTab} />
     </div>
   )
 }
 
 // ---- Header ----
-function Header({ topTab, finance, life, isLifeStarted, tod }) {
+function Header({ topTab, finance, life, tod, settingsOpen, onToggleSettings }) {
   const dateStr = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
   const saving = finance.saving || life.saving
-
-  // Greeting only on Home
-  const showGreeting = topTab === 'home'
+  const showGreeting = !settingsOpen && topTab === 'home'
 
   return (
     <header className="sticky top-0 z-20 bg-paper-50/90 backdrop-blur-md border-b border-paper-200/60">
       <div className="max-w-md mx-auto px-4 pt-3 pb-2.5">
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
             <div className="text-[10px] uppercase tracking-[0.14em] text-ink-500 font-medium">
               {dateStr}
             </div>
-            {showGreeting ? (
+            {settingsOpen ? (
+              <div className="flex items-center gap-2 mt-0.5">
+                <button
+                  type="button"
+                  onClick={onToggleSettings}
+                  className="p-1 -ml-1 rounded-full text-ink-700 active:bg-paper-100"
+                  aria-label="Back"
+                >
+                  <ArrowLeft size={18} />
+                </button>
+                <h1 className="font-display text-[19px] font-semibold tracking-tight">Settings</h1>
+              </div>
+            ) : showGreeting ? (
               <h1 className="font-display text-[24px] font-medium tracking-tight leading-[1.05] mt-0.5">
                 {tod.greeting} <span className="italic font-normal text-ink-500">{tod.accent}</span>
               </h1>
@@ -242,10 +265,26 @@ function Header({ topTab, finance, life, isLifeStarted, tod }) {
               </h1>
             )}
           </div>
-          <div className="text-[10px] tracking-wider flex-shrink-0 mt-1">
-            {saving && <span className="text-accent-blue">Saving…</span>}
-            {!saving && finance.cloud && <span className="text-accent-green">● Synced</span>}
-            {!saving && !finance.cloud && <span className="text-ink-500">● Local</span>}
+
+          <div className="flex flex-col items-end flex-shrink-0 mt-0.5 gap-1">
+            <div className="text-[10px] tracking-wider">
+              {saving && <span className="text-accent-blue">Saving…</span>}
+              {!saving && finance.cloud && <span className="text-accent-green">● Synced</span>}
+              {!saving && !finance.cloud && <span className="text-ink-500">● Local</span>}
+            </div>
+            <button
+              type="button"
+              onClick={onToggleSettings}
+              aria-label="Settings"
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium tracking-wide transition-colors ${
+                settingsOpen
+                  ? 'bg-ink-900 text-paper-50'
+                  : 'bg-paper-100 text-ink-700 hover:bg-paper-200 active:scale-95'
+              }`}
+            >
+              <SettingsIcon size={11} />
+              <span>Settings</span>
+            </button>
           </div>
         </div>
       </div>
@@ -282,7 +321,7 @@ function TopTabBar({ activeTab, onChange }) {
   )
 }
 
-// ---- Secondary sub-tab strip (sits ABOVE top tab bar) ----
+// ---- Secondary sub-tab strip ----
 function SubTabStrip({ tabs, activeTab, onChange }) {
   return (
     <nav className="sticky top-[68px] z-10 bg-paper-50/90 backdrop-blur-md border-b border-paper-200/60">
@@ -311,54 +350,33 @@ function SubTabStrip({ tabs, activeTab, onChange }) {
   )
 }
 
-// ---- Finance content ----
-function FinanceContent({ tab, finance, loansSubView, setLoansSubView, moreSubView, setMoreSubView }) {
-  const { data, derived, update, reset, cloud, saving } = finance
+// ---- Finance content: Home → Income → Expenses → Wealth ----
+function FinanceContent({ tab, finance, wealthSubView, setWealthSubView }) {
+  const { data, derived, update } = finance
 
-  if (tab === 'dashboard') return <Dashboard data={data} derived={derived} />
-  if (tab === 'log')       return <Log data={data} update={update} />
-  if (tab === 'budget')    return <Budget data={data} derived={derived} update={update} />
+  if (tab === 'dashboard') return <Dashboard data={data} derived={derived} update={update} />
+  if (tab === 'income')    return <Budget data={data} derived={derived} update={update} />
+  if (tab === 'expenses')  return <Log data={data} update={update} />
 
-  if (tab === 'loans') {
+  if (tab === 'wealth') {
     return (
       <div>
         <div className="flex gap-2 mb-3 px-1">
-          {FINANCE_SUB_VIEWS.loans.map(sv => (
+          {WEALTH_SUB_VIEWS.map(sv => (
             <button
               key={sv.id}
-              onClick={() => setLoansSubView(sv.id)}
+              onClick={() => setWealthSubView(sv.id)}
               className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
-                loansSubView === sv.id ? 'bg-ink-900 text-paper-50' : 'bg-paper-100 text-ink-700'
+                wealthSubView === sv.id ? 'bg-ink-900 text-paper-50' : 'bg-paper-100 text-ink-700'
               }`}
             >
               {sv.label}
             </button>
           ))}
         </div>
-        {loansSubView === 'loans-list' && <Loans data={data} derived={derived} update={update} />}
-        {loansSubView === 'pool' && <Pool data={data} update={update} />}
-      </div>
-    )
-  }
-
-  if (tab === 'more') {
-    return (
-      <div>
-        <div className="flex gap-2 mb-3 px-1">
-          {FINANCE_SUB_VIEWS.more.map(sv => (
-            <button
-              key={sv.id}
-              onClick={() => setMoreSubView(sv.id)}
-              className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
-                moreSubView === sv.id ? 'bg-ink-900 text-paper-50' : 'bg-paper-100 text-ink-700'
-              }`}
-            >
-              {sv.label}
-            </button>
-          ))}
-        </div>
-        {moreSubView === 'gear' && <Gear data={data} derived={derived} update={update} />}
-        {moreSubView === 'settings' && <Settings data={data} cloud={cloud} reset={reset} saving={saving} />}
+        {wealthSubView === 'loans-list' && <Loans data={data} derived={derived} update={update} />}
+        {wealthSubView === 'pool' && <Pool data={data} update={update} />}
+        {wealthSubView === 'assets' && <WealthAssets data={data} update={update} />}
       </div>
     )
   }

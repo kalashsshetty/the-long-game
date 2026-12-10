@@ -1,68 +1,69 @@
 import { useState } from 'react'
-import { formatINR, summarizePool, currentPoolContribution } from '../../lib/finance-data'
-
-const MONTH_OPTIONS = [
-  { id: 'oct', label: 'Oct 2026' },
-  { id: 'nov', label: 'Nov 2026' },
-  { id: 'dec', label: 'Dec 2026' },
-  { id: 'jan', label: 'Jan 2027' },
-]
+import {
+  formatINR,
+  summarizePool,
+  currentPoolContribution,
+  getPoolTargetOptions,
+  localDateKey,
+} from '../../lib/finance-data'
 
 export default function Pool({ data, update }) {
   const summary = summarizePool(data)
   const current = currentPoolContribution(data)
-  const pool = data.triumphPool
-
   const [actualInput, setActualInput] = useState('')
 
-  if (!summary || !pool) return null
+  if (!summary) {
+    return (
+      <div className="card p-8 text-center">
+        <div className="text-3xl mb-2">🎯</div>
+        <div className="font-display text-lg text-ink-900">No loans to foreclose</div>
+        <p className="text-xs text-ink-500 mt-1">Add a loan in the Loans tab to track a foreclosure savings pool.</p>
+      </div>
+    )
+  }
 
-  const targetLoan = data.loans.find(l => l.id === pool.targetLoanId)
+  const targetLoan = summary.loan
+  const monthOptions = getPoolTargetOptions(8)
 
-  function setForeclosureMonth(monthId) {
-    update(d => ({
-      ...d,
-      triumphPool: { ...d.triumphPool, foreclosureMonth: monthId }
-    }))
+  function updatePool(patch) {
+    update(d => {
+      const existing = d.foreclosurePool || d.triumphPool || { targetLoanId: targetLoan.id, actuals: {} }
+      return {
+        ...d,
+        foreclosurePool: { ...existing, ...patch },
+      }
+    })
   }
 
   function confirmContribution() {
     if (!current) return
     const amount = actualInput.trim() === '' ? current.plan : Number(actualInput)
     if (isNaN(amount) || amount < 0) return
-    update(d => ({
-      ...d,
-      triumphPool: {
-        ...d.triumphPool,
-        actuals: {
-          ...d.triumphPool.actuals,
-          [current.id]: {
-            amount,
-            transferDate: new Date().toISOString().slice(0, 10),
-            skipped: false,
-          }
-        }
-      }
-    }))
+    updatePool({
+      actuals: {
+        ...summary.actuals,
+        [current.id]: {
+          amount,
+          transferDate: localDateKey(),
+          skipped: false,
+        },
+      },
+    })
     setActualInput('')
   }
 
   function skipContribution() {
     if (!current) return
-    update(d => ({
-      ...d,
-      triumphPool: {
-        ...d.triumphPool,
-        actuals: {
-          ...d.triumphPool.actuals,
-          [current.id]: {
-            amount: 0,
-            transferDate: new Date().toISOString().slice(0, 10),
-            skipped: true,
-          }
-        }
-      }
-    }))
+    updatePool({
+      actuals: {
+        ...summary.actuals,
+        [current.id]: {
+          amount: 0,
+          transferDate: localDateKey(),
+          skipped: true,
+        },
+      },
+    })
     setActualInput('')
   }
 
@@ -70,8 +71,25 @@ export default function Pool({ data, update }) {
     <div className="space-y-5 pb-8">
       <div className="px-1">
         <h2 className="font-display text-2xl text-ink-900">{targetLoan.name} pool</h2>
-        <p className="text-sm text-ink-500 mt-1">Move surplus here each month, then foreclose.</p>
+        <p className="text-sm text-ink-500 mt-1">Move surplus here each month, then foreclose in one shot.</p>
       </div>
+
+      {/* Loan selector if user has multiple loans */}
+      {data.loans.length > 1 && (
+        <div className="flex gap-2 flex-wrap px-1">
+          {data.loans.map(l => (
+            <button
+              key={l.id}
+              onClick={() => updatePool({ targetLoanId: l.id })}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                l.id === targetLoan.id ? 'bg-ink-900 text-paper-50' : 'bg-paper-100 text-ink-700'
+              }`}
+            >
+              {l.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Hero */}
       <div className="card p-5 bg-accent-green/5 border-accent-green/20">
@@ -98,15 +116,15 @@ export default function Pool({ data, update }) {
       {/* Foreclosure month picker */}
       <div className="card p-4 bg-ink-900 text-paper-50">
         <div className="text-[10px] font-medium uppercase tracking-[0.14em] text-paper-200/60 mb-3">
-          Foreclosure target
+          Foreclosure target month
         </div>
         <div className="flex gap-2 flex-wrap">
-          {MONTH_OPTIONS.map(opt => {
-            const selected = (pool.foreclosureMonth || 'nov') === opt.id
+          {monthOptions.map(opt => {
+            const selected = summary.targetDate === opt.id
             return (
               <button
                 key={opt.id}
-                onClick={() => setForeclosureMonth(opt.id)}
+                onClick={() => updatePool({ targetDate: opt.id })}
                 className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
                   selected
                     ? 'bg-paper-50 text-ink-900'
@@ -119,13 +137,13 @@ export default function Pool({ data, update }) {
           })}
         </div>
         <div className="mt-3 pt-3 border-t border-paper-50/15 space-y-1">
-          <Row label="Outstanding then" value={formatINR(summary.projectedOutstanding)} />
-          <Row label={`Charge (${targetLoan.foreclosureChargePct}%)`} value={formatINR(summary.charge)} />
-          <Row label="Total to pay" value={formatINR(summary.target)} bold />
+          <Row label="Projected balance then" value={formatINR(summary.projectedOutstanding)} />
+          <Row label={`Foreclosure fee (${targetLoan.foreclosureChargePct || 0}%)`} value={formatINR(summary.charge)} />
+          <Row label="Total needed" value={formatINR(summary.target)} bold />
         </div>
-        <div className={`mt-3 pt-3 border-t border-paper-50/15`}>
+        <div className="mt-3 pt-3 border-t border-paper-50/15">
           <div className="text-[10px] uppercase tracking-wider text-paper-200/60 mb-1">
-            {summary.isCovered ? 'Surplus after foreclosure' : 'Shortfall — find from elsewhere'}
+            {summary.isCovered ? 'Surplus after foreclosure' : 'Remaining gap'}
           </div>
           <div className={`font-mono tabular text-2xl font-medium ${summary.isCovered ? 'text-accent-green' : 'text-accent-red'}`}>
             {summary.isCovered ? formatINR(summary.diff) : formatINR(-summary.diff)}
@@ -139,15 +157,10 @@ export default function Pool({ data, update }) {
           Monthly contributions
         </div>
 
-        {/* Current month action card */}
         {current && (
           <div className="mb-3 p-4 rounded-2xl bg-accent-amber/10 border border-accent-amber/30">
             <div className="flex items-center gap-3 mb-3">
-              <div className="w-8 h-8 rounded-xl bg-accent-amber text-white flex items-center justify-center">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-                  <path d="M12 5v14M5 12h14"/>
-                </svg>
-              </div>
+              <div className="w-8 h-8 rounded-xl bg-accent-amber text-white flex items-center justify-center font-bold">+</div>
               <div className="flex-1">
                 <div className="text-sm font-medium text-ink-900">{current.label}</div>
                 <div className="text-xs text-accent-amber">Pending — log this month's transfer</div>
@@ -179,40 +192,37 @@ export default function Pool({ data, update }) {
               </button>
             </div>
             <div className="text-[10px] text-accent-amber/80 mt-2">
-              Leave blank to use the planned amount
+              Leave blank to log your planned monthly surplus ({formatINR(current.plan)})
             </div>
           </div>
         )}
 
-        {/* All contributions history */}
-        <div className="space-y-0">
-          {pool.plannedContributions.map(c => {
-            const actual = pool.actuals?.[c.id]
-            const isCurrent = current?.id === c.id
-            if (isCurrent) return null  // already shown above
+        <div>
+          {summary.plannedContributions.map(c => {
+            const actual = summary.actuals?.[c.id]
+            if (current?.id === c.id) return null
 
             if (actual) {
               const diff = actual.amount - c.plan
               return (
                 <div key={c.id} className="flex items-center gap-3 py-3 border-b border-paper-200 last:border-0">
-                  <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+                  <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold ${
                     actual.skipped ? 'bg-paper-200 text-ink-500' : 'bg-accent-green text-white'
                   }`}>
-                    {actual.skipped
-                      ? <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 9l6 6M15 9l-6 6"/></svg>
-                      : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                    }
+                    {actual.skipped ? '×' : '✓'}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium text-ink-900">{c.label}</div>
                     <div className={`text-xs ${
-                      actual.skipped ? 'text-ink-500' :
-                      diff >= 0 ? 'text-accent-green' : 'text-accent-red'
+                      actual.skipped ? 'text-ink-500' : diff >= 0 ? 'text-accent-green' : 'text-accent-red'
                     }`}>
-                      {actual.skipped ? 'Skipped' :
-                       diff === 0 ? 'On plan' :
-                       diff > 0 ? `+${formatINR(diff)} ahead of plan` :
-                       `${formatINR(-diff)} short of plan`}
+                      {actual.skipped
+                        ? 'Skipped'
+                        : diff === 0
+                          ? 'On plan'
+                          : diff > 0
+                            ? `+${formatINR(diff)} ahead of plan`
+                            : `${formatINR(-diff)} short of plan`}
                     </div>
                   </div>
                   <div className={`font-mono tabular text-sm ${actual.skipped ? 'text-ink-300' : 'text-ink-900 font-medium'}`}>
@@ -222,17 +232,14 @@ export default function Pool({ data, update }) {
               )
             }
 
-            // Future
             return (
               <div key={c.id} className="flex items-center gap-3 py-3 border-b border-paper-200 last:border-0">
-                <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-paper-100 text-ink-500 border border-dashed border-paper-200">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                    <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>
-                  </svg>
+                <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-paper-100 text-ink-500 border border-dashed border-paper-200 text-xs">
+                  •
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm text-ink-500">{c.label}</div>
-                  <div className="text-xs text-ink-500">{c.note || 'Future contribution'}</div>
+                  <div className="text-xs text-ink-500">Planned surplus</div>
                 </div>
                 <div className="font-mono tabular text-sm text-ink-500">{formatINR(c.plan)}</div>
               </div>
